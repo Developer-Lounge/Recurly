@@ -2,7 +2,8 @@
 
 /**
  * This script is used to reset the project to a blank state.
- * It deletes or moves the /app, /components, /hooks, /scripts, and /constants directories to /app-example based on user input and creates a new /app directory with an index.tsx and _layout.tsx file.
+ * It deletes or moves the /app, /components, /hooks, and /constants directories to /app-example based on user input and creates a new /app directory with an index.tsx and _layout.tsx file.
+ * The /scripts folder is preserved while this script is running to avoid Windows lock issues.
  * You can remove the `reset-project` script from package.json and safely delete this file after running it.
  */
 
@@ -15,6 +16,7 @@ const oldDirs = ["app", "components", "hooks", "constants", "scripts"];
 const exampleDir = "app-example";
 const newAppDir = "app";
 const exampleDirPath = path.join(root, exampleDir);
+const scriptDir = path.resolve(__dirname);
 
 const indexContent = `import { Text, View } from "react-native";
 
@@ -45,6 +47,30 @@ const rl = readline.createInterface({
   output: process.stdout,
 });
 
+const moveDirectory = async (oldDirPath, newDirPath) => {
+  await fs.promises.mkdir(path.dirname(newDirPath), { recursive: true });
+
+  if (fs.existsSync(newDirPath)) {
+    await fs.promises.rm(newDirPath, { recursive: true, force: true });
+  }
+
+  try {
+    await fs.promises.rename(oldDirPath, newDirPath);
+  } catch (error) {
+    if (
+      error.code === "EPERM" ||
+      error.code === "EACCES" ||
+      error.code === "EEXIST" ||
+      error.code === "ENOTEMPTY"
+    ) {
+      await fs.promises.cp(oldDirPath, newDirPath, { recursive: true });
+      await fs.promises.rm(oldDirPath, { recursive: true, force: true });
+    } else {
+      throw error;
+    }
+  }
+};
+
 const moveDirectories = async (userInput) => {
   try {
     if (userInput === "y") {
@@ -59,7 +85,13 @@ const moveDirectories = async (userInput) => {
       if (fs.existsSync(oldDirPath)) {
         if (userInput === "y") {
           const newDirPath = path.join(root, exampleDir, dir);
-          await fs.promises.rename(oldDirPath, newDirPath);
+          if (path.resolve(oldDirPath) === scriptDir) {
+            console.log(
+              `⚠️ Skipping moving /${dir} because this script is running from it. Keep /${dir} in place or remove it manually after reset.`,
+            );
+            continue;
+          }
+          await moveDirectory(oldDirPath, newDirPath);
           console.log(`➡️ /${dir} moved to /${exampleDir}/${dir}.`);
         } else {
           await fs.promises.rm(oldDirPath, { recursive: true, force: true });
@@ -91,7 +123,7 @@ const moveDirectories = async (userInput) => {
         userInput === "y"
           ? `\n3. Delete the /${exampleDir} directory when you're done referencing it.`
           : ""
-      }`
+      }`,
     );
   } catch (error) {
     console.error(`❌ Error during script execution: ${error.message}`);
@@ -108,5 +140,5 @@ rl.question(
       console.log("❌ Invalid input. Please enter 'Y' or 'N'.");
       rl.close();
     }
-  }
+  },
 );
